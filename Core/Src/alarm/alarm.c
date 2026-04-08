@@ -33,3 +33,7 @@ void Alarm_BlinkLed(float threshold, float temperature) {
 		HAL_GPIO_WritePin(ALARM_PORT, ALARM_PIN, GPIO_PIN_SET);
 	}
 }
+
+void update_threshold(AlarmMode_t *current_threshold) {
+	*current_threshold = (*current_threshold +1 ) % 5;
+}

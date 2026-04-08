@@ -49,7 +49,7 @@ I2C_HandleTypeDef hi2c2;
 
 UART_HandleTypeDef huart2;
 
-osThreadId defaultTaskHandle;
+//osThreadId defaultTaskHandle;
 /* USER CODE BEGIN PV */
 
 /* USER CODE END PV */
@@ -70,10 +70,7 @@ void StartDefaultTask(void const *argument);
 /* USER CODE BEGIN 0 */
 
 #define EVENT_MODE_CHANGED (1 << 0)
-#define EVENT_THRESHOLD_UPDATE (1 << 1)
-// #define EVENT_REDRAW           (1 << 2)
-#define EVENT_REDRAW_DISPLAY (1 << 2)
-#define EVENT_REDRAW_ALARM (1 << 3)
+#define EVENT_REDRAW_DISPLAY (1 << 1)
 
 #define DEBOUNCE_PRESS_MS 100
 #define DEBOUNCE_RELEASE_MS 100
@@ -81,13 +78,12 @@ void StartDefaultTask(void const *argument);
 static uint8_t read_user_btn(void);
 static uint32_t get_tick_ms(void);
 
+//static void on_idle(void *context);
+static void on_press_change_threshold(void *context);
+//static void on_hold(void *context);
+//static void on_release(void *context);
 
-static void on_idle(void *context);
-static void on_press(void *context);
-static void on_hold(void *context);
-static void on_release(void *context);
-
-static struct button_t g_btn;
+static struct button_t btn_change_threshold;
 
 SemaphoreHandle_t xButtonSemaphore = NULL;
 // to signal the tasks to rerun
@@ -176,26 +172,21 @@ int main(void) {
 //	ret = xTaskCreate(vInitTask, "Init task", 64, NULL, 4, NULL);
 //	configASSERT(ret == pdPASS);
 
-	ret = xTaskCreate(vButtonTask, "Button", 128, NULL, 2, NULL);
+	ret = xTaskCreate(vButtonTask, "Threshold Change Button", 64, NULL, 2,
+	NULL);
 	configASSERT(ret == pdPASS);
-//	ret = xTaskCreate(vReadTemperatureTask, "Temp Read", 128, NULL, 2, NULL);
-//	configASSERT(ret == pdPASS);
 
-//	ret = xTaskCreate(vReadThresholdTask, "ThreshRead", 128, NULL, 2,
-//			&xThresholdTaskHandle);
-//	configASSERT(ret == pdPASS);
-
-//	ret = xTaskCreate(vAlarmBlinkLedTask, "Alarm LED", 64, NULL, 2, NULL);
-//	configASSERT(ret == pdPASS);
-
-//	ret = xTaskCreate(vDrawDisplayTask, "Display", 256, NULL, 2, NULL);
-//	configASSERT(ret == pdPASS);
-
-	ret = xTaskCreate(vLogTask, "Log task", 128, NULL, 1, NULL);
+	ret = xTaskCreate(vReadTemperatureTask, "Temperature", 128, NULL, 2, NULL);
 	configASSERT(ret == pdPASS);
+
+	ret = xTaskCreate(vDrawDisplayTask, "Display", 256, NULL, 4, NULL);
+	configASSERT(ret == pdPASS);
+
+//	ret = xTaskCreate(vLogTask, "Logger", 128, NULL, 1, NULL);
+//	configASSERT(ret == pdPASS);
 
 	xEventGroupSetBits(xSystemEvents,
-	EVENT_REDRAW_DISPLAY | EVENT_REDRAW_ALARM);
+			EVENT_MODE_CHANGED | EVENT_REDRAW_DISPLAY);
 
 	vTaskStartScheduler();
 
@@ -426,25 +417,29 @@ static uint32_t get_tick_ms(void) {
 	return (uint32_t) pdMS_TO_TICKS(xTaskGetTickCount() * portTICK_PERIOD_MS);
 }
 
-static void on_idle(void *context) {
-	(void) context;
-	log_post("idle\r\n");
-}
+//static void on_idle(void *context) {
+//	(void) context;
+//	log_post("idle\r\n");
+//}
 
-static void on_press(void *context) {
+static void on_press_change_threshold(void *context) {
 	(void) context;
+	update_threshold(&current_mode);
+
+	xEventGroupSetBits(xSystemEvents,
+	EVENT_MODE_CHANGED);
 	log_post("pressed\r\n");
 }
 
-static void on_hold(void *context) {
-	(void) context;
-	log_post("held\r\n");
-}
-
-static void on_release(void *context) {
-	(void) context;
-	log_post("released\r\n");
-}
+//static void on_hold(void *context) {
+//	(void) context;
+//	log_post("held\r\n");
+//}
+//
+//static void on_release(void *context) {
+//	(void) context;
+//	log_post("released\r\n");
+//}
 
 void vLogTask(void *pvParameters) {
 	const char *msg;
@@ -457,64 +452,58 @@ void vLogTask(void *pvParameters) {
 }
 
 void vButtonTask(void *pvParameters) {
-	struct button_config_t cfg = { .debounce_press_ms = pdMS_TO_TICKS(120),
-			.debounce_release_ms = pdMS_TO_TICKS(120), .hold_threshold_ms = pdMS_TO_TICKS(800), };
+	struct button_config_t cfg = { .debounce_press_ms = 120,
+			.debounce_release_ms = 120, .hold_threshold_ms = 800, };
 
-	button_init(&g_btn, read_user_btn, get_tick_ms, &cfg, NULL);
+	button_init(&btn_change_threshold, read_user_btn, get_tick_ms, &cfg, NULL);
 
-	button_register(&g_btn, BTN_STATE_IDLE, on_idle);
-	button_register(&g_btn, BTN_STATE_PRESSED, on_press);
-	button_register(&g_btn, BTN_STATE_HOLD, on_hold);
-	button_register(&g_btn, BTN_STATE_RELEASED, on_release);
+	button_register(&btn_change_threshold, BTN_STATE_PRESSED,
+			on_press_change_threshold);
 
 	while (1) {
-		button_update(&g_btn);
-		vTaskDelay(pdMS_TO_TICKS(1));
-	}
-}
-
-void vReadThresholdTask(void *pvParameters) {
-	while (1) {
-		xEventGroupWaitBits(xSystemEvents, EVENT_THRESHOLD_UPDATE, pdTRUE,
-		pdFALSE,
-		portMAX_DELAY);
-
-		CurrentThreshold = Alarm_GetThreshold(current_mode);
-
-		xEventGroupSetBits(xSystemEvents,
-		EVENT_REDRAW_DISPLAY | EVENT_REDRAW_ALARM);
+		button_update(&btn_change_threshold);
+		vTaskDelay(pdMS_TO_TICKS(50));
 	}
 }
 
 void vReadTemperatureTask(void *pvParameters) {
 	while (1) {
-		xEventGroupWaitBits(xSystemEvents, EVENT_MODE_CHANGED, pdTRUE, pdFALSE,
-				pdMS_TO_TICKS(1000));
+		xEventGroupWaitBits(xSystemEvents,
+		EVENT_MODE_CHANGED, pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
 
 		CurrentTemperature = TMP75_ReadTemperature(&hi2c1);
-		xEventGroupSetBits(xSystemEvents,
-		EVENT_REDRAW_DISPLAY | EVENT_REDRAW_ALARM);
-	}
-}
 
-void vAlarmBlinkLedTask(void *pvParameters) {
-	while (1) {
-		xEventGroupWaitBits(xSystemEvents, EVENT_REDRAW_ALARM, pdTRUE, pdFALSE,
-		portMAX_DELAY);
+		CurrentThreshold = Alarm_GetThreshold(current_mode);
+
 		Alarm_BlinkLed(CurrentThreshold, CurrentTemperature);
+
+		xEventGroupSetBits(xSystemEvents,
+		EVENT_REDRAW_DISPLAY);
 	}
 }
 
 void vDrawDisplayTask(void *pvParameters) {
+
 	setup();
+
+	vTaskDelay(pdMS_TO_TICKS(200));
+
+	EventBits_t xEventGroupValue;
+
 	while (1) {
-		xEventGroupWaitBits(xSystemEvents, EVENT_REDRAW_DISPLAY, pdTRUE,
-		pdFALSE,
-		portMAX_DELAY);
-		draw(CurrentTemperature, CurrentThreshold);
-		//		draw(25.5f, 3.5f);
-		//		vTaskDelay(pdMS_TO_TICKS(1000));
+		xEventGroupValue = xEventGroupWaitBits(xSystemEvents,
+				EVENT_REDRAW_DISPLAY, pdTRUE,
+				pdFALSE, portMAX_DELAY);
+
+		if ((xEventGroupValue & EVENT_REDRAW_DISPLAY) != 0) {
+			draw(CurrentTemperature, CurrentThreshold);
+//			draw(22,22);
+		}
 	}
+}
+
+void vApplicationTickHook(void) {
+	HAL_IncTick();  // keeps uwTick alive — 1ms per RTOS tick
 }
 
 /* USER CODE END 4 */
@@ -554,7 +543,6 @@ void StartDefaultTask(void const *argument) {
 //
 //	/* USER CODE END Callback 1 */
 //}
-
 /**
  * @brief  This function is executed in case of error occurrence.
  * @retval None
