@@ -63,4 +63,4 @@ build/
 cmake-build-debug/
 .idea/
 Debug/
-
+.settings/
