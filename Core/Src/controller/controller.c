@@ -18,7 +18,8 @@ volatile AlarmMode_t current_mode = ALARM_MODE_1;
 volatile uint8_t button_flag = 0;
 volatile uint8_t sensor_read_flag = 0;
 
-extern SemaphoreHandle_t xButtonSemaphore;
+//extern SemaphoreHandle_t xButtonSemaphore;
+extern EventGroupHandle_t xSystemEvents;
 //btn_state btn;
 
 //void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
@@ -31,14 +32,20 @@ extern SemaphoreHandle_t xButtonSemaphore;
 //
 ////
 //
-//	if (GPIO_Pin == GPIO_PIN_5) {
-//
+//	if (GPIO_Pin == GPIO_PIN_7) {
 //		BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-//
-//		xSemaphoreGiveFromISR(xButtonSemaphore, &xHigherPriorityTaskWoken);
-//
+//		xEventGroupSetBitsFromISR(xSystemEvents, EVENT_TEMP_ALERT,
+//				&xHigherPriorityTaskWoken);
 //		portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
 //	}
+////	if (GPIO_Pin == GPIO_PIN_5) {
+////
+////		BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+////
+////		xSemaphoreGiveFromISR(xButtonSemaphore, &xHigherPriorityTaskWoken);
+////
+////		portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+////	}
 //}
 
 void setup() {
@@ -50,7 +57,7 @@ void ReadAndSetValues() {
 
 	CurrentThreshold = Alarm_GetThreshold(current_mode);
 
-	CurrentTemperature = TMP75_ReadTemperature(&hi2c1);
+	CurrentTemperature = tmp75_read_temperature(&hi2c1);
 
 	Alarm_BlinkLed(CurrentThreshold, CurrentTemperature);
 

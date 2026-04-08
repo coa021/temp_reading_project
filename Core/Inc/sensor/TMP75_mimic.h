@@ -10,12 +10,77 @@
 
 #include "stm32f1xx_hal.h"
 
+/*
+ * D7 D6 D5 D4 D3 D2 D1 D0
+ * OS R1 R0 F1 F0 POL TM SD
+ *
+ * configuration register
+ * */
+
+#define TMP75_SD_MODE_ON (0x1<<0)
+#define TMP75_SD_MODE_OFF (0x0<<0)
+
+#define TMP75_TM_COMPARATOR (0x0<<1)
+#define TMP75_TM_INTERRUPT (0x1<<1)
+
+#define TMP75_POL_LOW (0x0<<2)
+#define TMP75_POL_HIGH (0x1<<2)
+
+#define TMP75_FQ_1 (0x0 << 3)
+#define TMP75_FQ_2 (0x1 << 3)
+#define TMP75_FQ_3 (0x2 << 3)
+#define TMP75_FQ_4 (0x3 << 3)
+
+#define TMP75_CR_9 (0x00 << 5)
+#define TMP75_CR_10 (0x01 << 5)
+#define TMP75_CR_11 (0x02 << 5)
+#define TMP75_CR_12 (0x03 << 5)
+
+#define TMP75_OS_ON (0x01 << 7)
+// when you write one shot, it automatically restarts, device goes to shutdown state. good for power saving
+
+/*Pointer register
+ * P7 P6 P5 P4 P3 P2 P1 P0
+ * 0   0  0  0  0  0 RB RB
+ * RB - register bit
+ * */
+#define TMP75_REG_TEMP 		0x00
+#define TMP75_REG_CFG	 	0x01
+#define TMP75_REG_TLOW 		0x02
+#define TMP75_REG_THIGH 	0x03
+
+#define TMP75_ALERT_CONDITION_READ 0x19
+#define TMP75_ALERT_CONDITION_WRITE 0x18
+
 #define TMP75_ADDR     (0x48 << 1)   // 7-bit addr shifted for HAL
 #define TMP75_REG_TEMP  0x00          // temperature register
+// if i get back slave address, Alert pin is active i guess
+#define TMP75_SMBUS_ALERT 0x19
+
+#define EVENT_TEMP_ALERT 3
+
+#define TMP75_SLAVE_ADDRESS_0 (0x48)
 
 extern I2C_HandleTypeDef hi2c1;
 
-void TMP75_Init();	// i2c1 setup only
-float TMP75_ReadTemperature();
+float tmp75_read_temperature();
+
+void tmp75_init(void);
+void tmp75_read_register(void);
+
+
+void tmp75_write_cr_12();
+void tmp75_write_tlow();
+void tmp75_write_thigh();
+
+uint8_t tmp75_read_alert(void);
+uint8_t tmp75_read_cfg_reg(void);
+uint16_t tmp75_read_tlow(void);
+uint16_t tmp75_read_thigh(void);
+
+//00011001
+//00011001 01001000
+
+// read address pins after reset
 
 #endif /* INC_SENSOR_TMP75_MIMIC_H_ */
