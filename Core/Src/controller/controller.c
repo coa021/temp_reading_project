@@ -53,13 +53,13 @@ void setup() {
 	Alarm_Init();	// turn off C13 led
 }
 
-void ReadAndSetValues() {
-
-	CurrentThreshold = Alarm_GetThreshold(current_mode);
-
-	CurrentTemperature = tmp75_read_temperature(&hi2c1);
-
-	Alarm_BlinkLed(CurrentThreshold, CurrentTemperature);
-
-	draw(CurrentTemperature, CurrentThreshold);
-}
+// void ReadAndSetValues() {
+//
+// 	CurrentThreshold = Alarm_GetThreshold(current_mode);
+//
+// 	CurrentTemperature = tmp75_read_temperature(&hi2c1);
+//
+// 	Alarm_BlinkLed(CurrentThreshold, CurrentTemperature);
+//
+// 	draw(CurrentTemperature, CurrentThreshold);
+// }

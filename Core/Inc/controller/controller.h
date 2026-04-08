@@ -37,6 +37,6 @@ extern btn_state btn;
 
 void setup();
 
-void ReadAndSetValues();
+// void ReadAndSetValues();
 
 #endif /* INC_CONTROLLER_CONTROLLER_H_ */
