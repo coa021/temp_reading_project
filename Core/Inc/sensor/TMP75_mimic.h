@@ -61,49 +61,46 @@
 
 #define TMP75_SLAVE_ADDRESS_0 (0x48)
 
-
 #define TMP75_DEFAULT_BIT_SIZE 9
 
-
-struct tmp75_t
-{
-    I2C_HandleTypeDef* hi2c;
-    uint16_t dev_addr;
-    uint8_t resolution;
-    float conversion;
-    float tlow;
-    float thigh;
+struct tmp75_t {
+	I2C_HandleTypeDef *hi2c;
+	uint16_t dev_addr;
+	uint8_t resolution;
+	float conversion;
+	float tlow;
+	float thigh;
 };
 
+HAL_StatusTypeDef tmp75_init(struct tmp75_t *dev, I2C_HandleTypeDef *hi2c,
+		uint16_t dev_addr);
+HAL_StatusTypeDef tmp75_read_reg(struct tmp75_t *dev, uint8_t reg,
+		uint8_t *data, size_t len);
+HAL_StatusTypeDef tmp75_write_reg(struct tmp75_t *dev, uint8_t reg,
+		uint8_t *buff, uint8_t len);
+//HAL_StatusTypeDef tmp75_write_cfg_reg(struct tmp75_t *dev, uint8_t cfg);
 
-HAL_StatusTypeDef tmp75_init(struct tmp75_t* dev, I2C_HandleTypeDef* hi2c, uint16_t dev_addr);
-HAL_StatusTypeDef tmp75_read_reg(struct tmp75_t* dev, uint8_t reg, uint8_t* data, size_t len);
-HAL_StatusTypeDef tmp75_write_reg(struct tmp75_t* dev, uint8_t reg, uint8_t msb, uint8_t lsb);
+HAL_StatusTypeDef tmp75_write_tlow(struct tmp75_t *dev, float temp_decimal);
+HAL_StatusTypeDef tmp75_write_thigh(struct tmp75_t *dev, float temp_decimal);
+HAL_StatusTypeDef tmp75_write_cr_12(struct tmp75_t *dev);
 
-
-HAL_StatusTypeDef tmp75_write_tlow(struct tmp75_t* dev, float temp_decimal);
-HAL_StatusTypeDef tmp75_write_thigh(struct tmp75_t* dev, float temp_decimal);
-HAL_StatusTypeDef tmp75_write_cr_12(struct tmp75_t* dev);
-
-float tmp75_read_temperature(struct tmp75_t* dev);
-uint8_t tmp75_read_cfg_reg(struct tmp75_t* dev);
-uint8_t tmp75_read_alert(struct tmp75_t* dev);
-uint16_t tmp75_read_tlow(struct tmp75_t* dev);
-uint16_t tmp75_read_thigh(struct tmp75_t* dev);
+float tmp75_read_temperature(struct tmp75_t *dev);
+uint8_t tmp75_read_cfg_reg(struct tmp75_t *dev, uint8_t *cfg);
+uint8_t tmp75_read_alert(struct tmp75_t *dev);
+uint16_t tmp75_read_tlow(struct tmp75_t *dev);
+uint16_t tmp75_read_thigh(struct tmp75_t *dev);
 /*
-void tmp75_write_cr_12();
-void tmp75_write_tlow();
-void tmp75_write_thigh();
+ void tmp75_write_cr_12();
+ void tmp75_write_tlow();
+ void tmp75_write_thigh();
 
-uint8_t tmp75_read_alert(void);
-uint8_t tmp75_read_cfg_reg(void);
-uint16_t tmp75_read_tlow(struct tmp75_t* dev);
-uint16_t tmp75_read_thigh(struct tmp75_t* dev);
-*/
+ uint8_t tmp75_read_alert(void);
+ uint8_t tmp75_read_cfg_reg(void);
+ uint16_t tmp75_read_tlow(struct tmp75_t* dev);
+ uint16_t tmp75_read_thigh(struct tmp75_t* dev);
+ */
 
 //00011001
 //00011001 01001000
-
 // read address pins after reset
-
 #endif /* INC_SENSOR_TMP75_MIMIC_H_ */

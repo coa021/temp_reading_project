@@ -14,6 +14,7 @@
 #include "button/button.h"
 #include "display/my_display.h"
 #include "sensor/TMP75_mimic.h"
+#include "shell/shell.h"
 
 #include "logger/logger.h"
 

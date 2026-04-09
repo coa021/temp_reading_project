@@ -1,0 +1,114 @@
+#include "shell/shell.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+// helpers
+
+static int split_args(char *line, char **argv, int max_args) {
+  //
+  int argc = 0;
+  char *p = line;
+
+  while (*p && argc < max_args) {
+    while (*p && isspace((unsigned char)*p))
+      p++;
+
+    if (!*p)
+      break;
+
+    argv[argc++] = p;
+
+    while (*p && !isspace((unsigned char)*p)) {
+      p++;
+    }
+    if (*p) {
+      *p++ = '\0';
+    }
+  }
+  return argc;
+}
+
+static void dispatch(struct shell_t *shell) {
+  if (shell->line_len == 0)
+    return;
+
+  shell->line_buff[shell->line_len] = '\0';
+
+  char *argv[SHELL_MAX_ARGS];
+  int argc = split_args(shell->line_buff, argv, SHELL_MAX_ARGS);
+
+  if (argc == 0)
+    return;
+
+  for (uint8_t i = 0; i < shell->cfg.cmd_count; i++) {
+    if (strcmp(argv[0], shell->cfg.cmd_table[i].name) == 0) {
+      shell->cfg.cmd_table[i].handler(argc, argv);
+      return;
+    }
+  }
+
+  printf("Unknown command: %s\r\n", argv[0]);
+}
+
+// api
+
+void shell_init(struct shell_t *shell, const struct shell_config_t *cfg) {
+  *shell = (struct shell_t){
+      .cfg = *cfg,
+      .rx_char = 0,
+      .rx_queue = NULL,
+  };
+
+  shell->rx_queue = xQueueCreate(SHELL_RX_QUEUE_LEN, sizeof(char));
+  configASSERT(shell->rx_queue != NULL);
+
+  // kickstart onaj
+  HAL_UART_Receive_IT(shell->cfg.huart, &shell->rx_char, 1);
+}
+
+void shell_task(void *params) {
+
+  struct shell_t *shell = (struct shell_t *)params;
+  char ch;
+
+  printf("\r\n");
+
+  while (1) {
+    if (xQueueReceive(shell->rx_queue, &ch, portMAX_DELAY) != pdTRUE) {
+      continue;
+    }
+    if (ch == '\r' || ch == '\n') {
+      printf("\r\n");
+      dispatch(shell);
+      shell->line_len = 0;
+      printf("> ");
+    } else if ((ch == '\b' || ch == 0x7F) && shell->line_len > 0) {
+      // backspace, need to remove char
+      shell->line_len--;
+      // go back, put empty char, go back
+      printf("\b \b");
+    } else if (isprint((unsigned char)ch) &&
+               shell->line_len < (SHELL_MAX_CMD_LEN - 1)) {
+      shell->line_buff[shell->line_len++] = ch;
+    }
+  }
+}
+
+void shell_uart_rx_callback(struct shell_t *shell, UART_HandleTypeDef *huart) {
+
+  if (huart->Instance != shell->cfg.huart->Instance) {
+    return;
+  }
+
+  BaseType_t higher_priority_woken = pdFALSE;
+
+  // echo back
+  HAL_UART_Receive_IT(shell->cfg.huart, &shell->rx_char, 1);
+  HAL_UART_Transmit_IT(shell->cfg.huart, &shell->rx_char, 1);
+
+  xQueueSendFromISR(shell->rx_queue, &shell->rx_char, &higher_priority_woken);
+
+  portYIELD_FROM_ISR(higher_priority_woken);
+}
