@@ -25,7 +25,10 @@
 #include "controller/controller.h"
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
 
+#include <ctype.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -60,7 +63,7 @@ static void MX_GPIO_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_I2C2_Init(void);
 static void MX_USART2_UART_Init(void);
-void StartDefaultTask(void const* argument);
+void StartDefaultTask(void const * argument);
 
 /* USER CODE BEGIN PFP */
 
@@ -75,36 +78,66 @@ void StartDefaultTask(void const* argument);
 #define DEBOUNCE_PRESS_MS 100
 #define DEBOUNCE_RELEASE_MS 100
 
+#define SHELL_MAX_LEN 50
+
 static uint8_t read_user_btn(void);
 static uint32_t get_tick_ms(void);
 
 //static void on_idle(void *context);
-static void on_press_change_threshold(void* context);
+static void on_press_change_threshold(void *context);
 //static void on_hold(void *context);
 //static void on_release(void *context);
 
 static struct button_t btn_change_threshold;
+static struct tmp75_t tmp75_dev;
 
 SemaphoreHandle_t xButtonSemaphore = NULL;
 // to signal the tasks to rerun
 EventGroupHandle_t xSystemEvents = NULL;
 TaskHandle_t xThresholdTaskHandle;
 QueueHandle_t xLogQueue = NULL;
+
+// shell
+// TODO: Create separate structure for this
+// static QueueHandle_t shell_uart2_bytes;
+// uint8_t shell_rx_char = 0;
+// SemaphoreHandle_t shell_rx_done = 0;
+// static uint16_t shell_rx_len = 0;
+// static uint8_t shell_rx_buff[SHELL_MAX_LEN] = { 0 };
+// static uint16_t shell_rx_itr = 0;
+// volatile static int shell_rx_in_progress = 0;
 // QueueHandle_t xQueueHandle = NULL;
 
+static struct shell_t shell;
+
+static void cmd_settemp(int argc, char *argv[]);
+static void cmd_status(int argc, char *argv[]);
+
+static const struct shell_cmd_t shell_cmds[] = {{"settemp", cmd_settemp},
+                                                {"status", cmd_status}};
+
+static const struct shell_config_t shell_cfg = {
+    .huart = &huart2,
+    .cmd_table = shell_cmds,
+    .cmd_count = sizeof(shell_cmds) / (sizeof(shell_cmds[0])),
+};
+
 /*
- btn_state btn;
+
+    btn_state btn;
  */
 
-void vInitTask(void* pvParameters);
+void vInitTask(void *pvParameters);
 
-void vReadThresholdTask(void* pvParameters);
-void vReadTemperatureTask(void* pvParameters);
-void vAlarmBlinkLedTask(void* pvParameters);
-void vDrawDisplayTask(void* pvParameters);
-void vButtonTask(void* pvParameters);
-void vLogTask(void* pvParameters);
-void vTestTMP75(void* pvParameters);
+void vReadThresholdTask(void *pvParameters);
+void vReadTemperatureTask(void *pvParameters);
+void vAlarmBlinkLedTask(void *pvParameters);
+void vDrawDisplayTask(void *pvParameters);
+void vButtonTask(void *pvParameters);
+void vLogTask(void *pvParameters);
+void vTestTMP75(void *pvParameters);
+
+// void vShellTask(void *pvParams);
 
 /* USER CODE END 0 */
 
@@ -114,113 +147,120 @@ void vTestTMP75(void* pvParameters);
   */
 int main(void)
 {
-    /* USER CODE BEGIN 1 */
 
-    /* USER CODE END 1 */
+  /* USER CODE BEGIN 1 */
 
-    /* MCU Configuration--------------------------------------------------------*/
+  /* USER CODE END 1 */
 
-    /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
-    HAL_Init();
+  /* MCU Configuration--------------------------------------------------------*/
 
-    /* USER CODE BEGIN Init */
+  /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
+  HAL_Init();
 
-    /* USER CODE END Init */
+  /* USER CODE BEGIN Init */
 
-    /* Configure the system clock */
-    SystemClock_Config();
+  /* USER CODE END Init */
 
-    /* USER CODE BEGIN SysInit */
+  /* Configure the system clock */
+  SystemClock_Config();
 
-    /* USER CODE END SysInit */
+  /* USER CODE BEGIN SysInit */
 
-    /* Initialize all configured peripherals */
-    MX_GPIO_Init();
-    MX_I2C1_Init();
-    MX_I2C2_Init();
-    MX_USART2_UART_Init();
-    /* USER CODE BEGIN 2 */
+  /* USER CODE END SysInit */
 
-    /* USER CODE END 2 */
+  /* Initialize all configured peripherals */
+  MX_GPIO_Init();
+  MX_I2C1_Init();
+  MX_I2C2_Init();
+  MX_USART2_UART_Init();
+  /* USER CODE BEGIN 2 */
 
-    /* USER CODE BEGIN RTOS_MUTEX */
-    /* add mutexes, ... */
-    /* USER CODE END RTOS_MUTEX */
+  /* USER CODE END 2 */
 
-    /* USER CODE BEGIN RTOS_SEMAPHORES */
-    /* add semaphores, ... */
-    /* USER CODE END RTOS_SEMAPHORES */
+  /* USER CODE BEGIN RTOS_MUTEX */
+	/* add mutexes, ... */
+  /* USER CODE END RTOS_MUTEX */
 
-    /* USER CODE BEGIN RTOS_TIMERS */
-    /* start timers, add new ones, ... */
-    /* USER CODE END RTOS_TIMERS */
+  /* USER CODE BEGIN RTOS_SEMAPHORES */
+	/* add semaphores, ... */
+  /* USER CODE END RTOS_SEMAPHORES */
 
-    /* USER CODE BEGIN RTOS_QUEUES */
-    /* add queues, ... */
+  /* USER CODE BEGIN RTOS_TIMERS */
+	/* start timers, add new ones, ... */
+  /* USER CODE END RTOS_TIMERS */
 
-    //	configASSERT(xButtonSemaphore != NULL);
-    // TODO: Move to init task
-    printf("init fine\r\n");
-    xLogQueue = xQueueCreate(16, sizeof(const char*));
-    configASSERT(xLogQueue != NULL);
+  /* USER CODE BEGIN RTOS_QUEUES */
+	/* add queues, ... */
 
-    xSystemEvents = xEventGroupCreate();
-    //		xQueueHandle = xQueueCreate(1, sizeof(uint8_t));
-    configASSERT(xSystemEvents != NULL);
+  //	configASSERT(xButtonSemaphore != NULL);
+  // TODO: Move to init task
+  // shell_rx_done = xSemaphoreCreateBinary();
+  // HAL_UART_Receive_IT(&huart2, &shell_rx_char, 1);
 
-    BaseType_t ret;
+  //   shell_uart2_bytes = xQueueCreate(SHELL_MAX_LEN, sizeof(char));
+  //	shell_rx_done = xSemaphoreCreateBinary();
 
-    //	ret = xTaskCreate(vInitTask, "Init task", 64, NULL, 4, NULL);
-    //	configASSERT(ret == pdPASS);
+  tmp75_init(&tmp75_dev, &hi2c1, TMP75_ADDR);
+  shell_init(&shell, &shell_cfg);
 
-    //	ret = xTaskCreate(vButtonTask, "Threshold Change Button", 64, NULL, 2,
-    //	NULL);
-    //	configASSERT(ret == pdPASS);
+  printf("init fine\r\n");
+  xLogQueue = xQueueCreate(16, sizeof(const char *));
+  configASSERT(xLogQueue != NULL);
 
-    ret = xTaskCreate(vReadTemperatureTask, "Temperature", 128, NULL, 2, NULL);
-    configASSERT(ret == pdPASS);
+  xSystemEvents = xEventGroupCreate();
+  //		xQueueHandle = xQueueCreate(1, sizeof(uint8_t));
+  configASSERT(xSystemEvents != NULL);
 
-    ret = xTaskCreate(vDrawDisplayTask, "Display", 256, NULL, 4, NULL);
-    configASSERT(ret == pdPASS);
+  BaseType_t ret;
 
-    //	ret = xTaskCreate(vLogTask, "Logger", 128, NULL, 1, NULL);
-    //	configASSERT(ret == pdPASS);
+  //   ret = xTaskCreate(vButtonTask, "Threshold Change Button", 64, NULL, 2,
+  //   NULL); configASSERT(ret == pdPASS);
 
-    xEventGroupSetBits(xSystemEvents,
-                       EVENT_MODE_CHANGED | EVENT_REDRAW_DISPLAY);
+  ret = xTaskCreate(vReadTemperatureTask, "Temperature", 128, NULL, 2, NULL);
+  configASSERT(ret == pdPASS);
 
-    ret = xTaskCreate(vTestTMP75, "TMP75", 128, NULL, 2, NULL);
-    configASSERT(ret == pdPASS);
+     ret = xTaskCreate(vDrawDisplayTask, "Display", 256, NULL, 4, NULL);
+     configASSERT(ret == pdPASS);
 
-    vTaskStartScheduler();
+  ret = xTaskCreate(vLogTask, "Logger", 128, NULL, 1, NULL);
+  configASSERT(ret == pdPASS);
 
-    /* USER CODE END RTOS_QUEUES */
+  ret = xTaskCreate(shell_task, "Shell", 128, &shell, 2, NULL);
+  configASSERT(ret == pdPASS);
 
-    /* Create the thread(s) */
-    /* definition and creation of defaultTask */
-    osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
-    defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
+  xEventGroupSetBits(xSystemEvents, EVENT_MODE_CHANGED | EVENT_REDRAW_DISPLAY);
 
-    /* USER CODE BEGIN RTOS_THREADS */
-    /* add threads, ... */
-    /* USER CODE END RTOS_THREADS */
+  //	ret = xTaskCreate(vTestTMP75, "TMP75", 128, NULL, 2, NULL);
+  //	configASSERT(ret == pdPASS);
 
-    /* Start scheduler */
-    osKernelStart();
+  vTaskStartScheduler();
 
-    /* We should never get here as control is now taken by the scheduler */
+  /* USER CODE END RTOS_QUEUES */
 
-    /* Infinite loop */
-    /* USER CODE BEGIN WHILE */
-    while (1)
-    {
-        /* USER CODE END WHILE */
+  /* Create the thread(s) */
+  /* definition and creation of defaultTask */
+//  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
+//  defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
-        /* USER CODE BEGIN 3 */
-        printf("hello\r\n");
-        HAL_Delay(500);
-    }
-    /* USER CODE END 3 */
+  /* USER CODE BEGIN RTOS_THREADS */
+  /* add threads, ... */
+  /* USER CODE END RTOS_THREADS */
+
+  /* Start scheduler */
+//  osKernelStart();
+
+  /* We should never get here as control is now taken by the scheduler */
+
+  /* Infinite loop */
+  /* USER CODE BEGIN WHILE */
+  while (1) {
+    /* USER CODE END WHILE */
+
+    /* USER CODE BEGIN 3 */
+    printf("hello\r\n");
+    HAL_Delay(500);
+  }
+  /* USER CODE END 3 */
 }
 
 /**
@@ -229,37 +269,37 @@ int main(void)
   */
 void SystemClock_Config(void)
 {
-    RCC_OscInitTypeDef RCC_OscInitStruct = {0};
-    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
-    /** Initializes the RCC Oscillators according to the specified parameters
-    * in the RCC_OscInitTypeDef structure.
-    */
-    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
-    RCC_OscInitStruct.HSEState = RCC_HSE_ON;
-    RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
-    RCC_OscInitStruct.HSIState = RCC_HSI_ON;
-    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
-    RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-    RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
-    if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
-    {
-        Error_Handler();
-    }
+  /** Initializes the RCC Oscillators according to the specified parameters
+  * in the RCC_OscInitTypeDef structure.
+  */
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.HSEState = RCC_HSE_ON;
+  RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
+  RCC_OscInitStruct.HSIState = RCC_HSI_ON;
+  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+  RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
-    /** Initializes the CPU, AHB and APB buses clocks
-    */
-    RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK
-                                  | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
-    RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
-    RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
-    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
-    RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
 
-    if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
-    {
-        Error_Handler();
-    }
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
+  {
+    Error_Handler();
+  }
 }
 
 /**
@@ -269,29 +309,31 @@ void SystemClock_Config(void)
   */
 static void MX_I2C1_Init(void)
 {
-    /* USER CODE BEGIN I2C1_Init 0 */
 
-    /* USER CODE END I2C1_Init 0 */
+  /* USER CODE BEGIN I2C1_Init 0 */
 
-    /* USER CODE BEGIN I2C1_Init 1 */
+  /* USER CODE END I2C1_Init 0 */
 
-    /* USER CODE END I2C1_Init 1 */
-    hi2c1.Instance = I2C1;
-    hi2c1.Init.ClockSpeed = 100000;
-    hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
-    hi2c1.Init.OwnAddress1 = 0;
-    hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
-    hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
-    hi2c1.Init.OwnAddress2 = 0;
-    hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
-    hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
-    if (HAL_I2C_Init(&hi2c1) != HAL_OK)
-    {
-        Error_Handler();
-    }
-    /* USER CODE BEGIN I2C1_Init 2 */
+  /* USER CODE BEGIN I2C1_Init 1 */
 
-    /* USER CODE END I2C1_Init 2 */
+  /* USER CODE END I2C1_Init 1 */
+  hi2c1.Instance = I2C1;
+  hi2c1.Init.ClockSpeed = 100000;
+  hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
+  hi2c1.Init.OwnAddress1 = 0;
+  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c1.Init.OwnAddress2 = 0;
+  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C1_Init 2 */
+
+  /* USER CODE END I2C1_Init 2 */
+
 }
 
 /**
@@ -301,29 +343,31 @@ static void MX_I2C1_Init(void)
   */
 static void MX_I2C2_Init(void)
 {
-    /* USER CODE BEGIN I2C2_Init 0 */
 
-    /* USER CODE END I2C2_Init 0 */
+  /* USER CODE BEGIN I2C2_Init 0 */
 
-    /* USER CODE BEGIN I2C2_Init 1 */
+  /* USER CODE END I2C2_Init 0 */
 
-    /* USER CODE END I2C2_Init 1 */
-    hi2c2.Instance = I2C2;
-    hi2c2.Init.ClockSpeed = 400000;
-    hi2c2.Init.DutyCycle = I2C_DUTYCYCLE_2;
-    hi2c2.Init.OwnAddress1 = 0;
-    hi2c2.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
-    hi2c2.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
-    hi2c2.Init.OwnAddress2 = 0;
-    hi2c2.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
-    hi2c2.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
-    if (HAL_I2C_Init(&hi2c2) != HAL_OK)
-    {
-        Error_Handler();
-    }
-    /* USER CODE BEGIN I2C2_Init 2 */
+  /* USER CODE BEGIN I2C2_Init 1 */
 
-    /* USER CODE END I2C2_Init 2 */
+  /* USER CODE END I2C2_Init 1 */
+  hi2c2.Instance = I2C2;
+  hi2c2.Init.ClockSpeed = 400000;
+  hi2c2.Init.DutyCycle = I2C_DUTYCYCLE_2;
+  hi2c2.Init.OwnAddress1 = 0;
+  hi2c2.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c2.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c2.Init.OwnAddress2 = 0;
+  hi2c2.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c2.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C2_Init 2 */
+
+  /* USER CODE END I2C2_Init 2 */
+
 }
 
 /**
@@ -333,28 +377,30 @@ static void MX_I2C2_Init(void)
   */
 static void MX_USART2_UART_Init(void)
 {
-    /* USER CODE BEGIN USART2_Init 0 */
 
-    /* USER CODE END USART2_Init 0 */
+  /* USER CODE BEGIN USART2_Init 0 */
 
-    /* USER CODE BEGIN USART2_Init 1 */
+  /* USER CODE END USART2_Init 0 */
 
-    /* USER CODE END USART2_Init 1 */
-    huart2.Instance = USART2;
-    huart2.Init.BaudRate = 115200;
-    huart2.Init.WordLength = UART_WORDLENGTH_8B;
-    huart2.Init.StopBits = UART_STOPBITS_1;
-    huart2.Init.Parity = UART_PARITY_NONE;
-    huart2.Init.Mode = UART_MODE_TX_RX;
-    huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-    huart2.Init.OverSampling = UART_OVERSAMPLING_16;
-    if (HAL_UART_Init(&huart2) != HAL_OK)
-    {
-        Error_Handler();
-    }
-    /* USER CODE BEGIN USART2_Init 2 */
+  /* USER CODE BEGIN USART2_Init 1 */
 
-    /* USER CODE END USART2_Init 2 */
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 115200;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
 }
 
 /**
@@ -364,118 +410,149 @@ static void MX_USART2_UART_Init(void)
   */
 static void MX_GPIO_Init(void)
 {
-    GPIO_InitTypeDef GPIO_InitStruct = {0};
-    /* USER CODE BEGIN MX_GPIO_Init_1 */
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
+  /* USER CODE BEGIN MX_GPIO_Init_1 */
 
-    /* USER CODE END MX_GPIO_Init_1 */
+  /* USER CODE END MX_GPIO_Init_1 */
 
-    /* GPIO Ports Clock Enable */
-    __HAL_RCC_GPIOC_CLK_ENABLE();
-    __HAL_RCC_GPIOD_CLK_ENABLE();
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_GPIOB_CLK_ENABLE();
+  /* GPIO Ports Clock Enable */
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOD_CLK_ENABLE();
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
 
-    /*Configure GPIO pin Output Level */
-    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
 
-    /*Configure GPIO pin : PC13 */
-    GPIO_InitStruct.Pin = GPIO_PIN_13;
-    GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-    GPIO_InitStruct.Pull = GPIO_NOPULL;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+  /*Configure GPIO pin : PC13 */
+  GPIO_InitStruct.Pin = GPIO_PIN_13;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-    /*Configure GPIO pin : PA5 */
-    GPIO_InitStruct.Pin = GPIO_PIN_5;
-    GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-    GPIO_InitStruct.Pull = GPIO_PULLUP;
-    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  /*Configure GPIO pin : PA5 */
+  GPIO_InitStruct.Pin = GPIO_PIN_5;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-    /*Configure GPIO pin : PA7 */
-    GPIO_InitStruct.Pin = GPIO_PIN_7;
-    GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
-    GPIO_InitStruct.Pull = GPIO_PULLUP;
-    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  /*Configure GPIO pin : PA7 */
+  GPIO_InitStruct.Pin = GPIO_PIN_7;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-    /* EXTI interrupt init*/
-    HAL_NVIC_SetPriority(EXTI9_5_IRQn, 5, 0);
-    HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI9_5_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
 
-    /* USER CODE BEGIN MX_GPIO_Init_2 */
-    /* USER CODE END MX_GPIO_Init_2 */
+  /* USER CODE BEGIN MX_GPIO_Init_2 */
+  /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */
-int uart2_write(int ch)
-{
-    while (!(USART2->SR & 0x0080))
-    {
-    }
-    USART2->DR = (ch & 0xFF);
-    return ch;
+//int uart2_write(int ch) {
+//	while (!(USART2->SR & 0x0080)) {
+//	}
+//	USART2->DR = (ch & 0xFF);
+//	return ch;
+//}
+//
+//int uart2_read(void) {
+//	while (!(USART2->SR & 0x0020)) {
+//	} // wait for char to arrive
+//	return USART2->DR;
+//}
+//
+//int __io_putchar(int ch) {
+//	//	HAL_UART_Transmit(&huart2, (uint8_t*) &ch, 1, HAL_MAX_DELAY);
+//	uart2_write(ch);
+//	return ch;
+//}
+//void USART2_IRQHandler(void) {
+//	portBASE_TYPE xHigherPriorityTaskWoken = pdFALSE;
+//
+//	if (USART2->SR & USART_SR_RXNE) {
+//		uint8_t temp = (uint8_t) USART2->DR;
+//		HAL_UART_Transmit_IT(&huart2, &temp, 1);
+////		xQueueSendFromISR(shell_uart2_bytes, &temp, &xHigherPriorityTaskWoken);
+//	}
+//
+//	portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+//
+//}
+int __io_putchar(int ch) {
+	/* Support printf over UART */
+	(void) HAL_UART_Transmit(&huart2, (uint8_t*) &ch, 1, 0xFFFFU);
+	return ch;
 }
 
-int uart2_read(void)
-{
-    while (!(USART2->SR & 0x0020))
-    {
-    } // wait for char to arrive
-    return USART2->DR;
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+  shell_uart_rx_callback(&shell, &huart2);
 }
 
-int __io_putchar(int ch)
-{
-    //	HAL_UART_Transmit(&huart2, (uint8_t*) &ch, 1, HAL_MAX_DELAY);
-    uart2_write(ch);
-    return ch;
+static void cmd_settemp(int argc, char *argv[]) {
+  if (argc < 3) {
+    printf("usage: settemp <mode> <value>\r\n");
+    return;
+  }
+
+  int mode = atoi(argv[1]);
+  float val = atof(argv[2]);
+
+  printf("set mode=%d val=%.2f\r\n", mode, val);
 }
 
-void vApplicationGetTimerTaskMemory(StaticTask_t** ppxTimerTaskTCBBuffer,
-                                    StackType_t** ppxTimerTaskStackBuffer, uint32_t* pulTimerTaskStackSize)
-{
-    static StaticTask_t xTimerTaskTCB;
-    static StackType_t uxTimerTaskStack[configTIMER_TASK_STACK_DEPTH];
-
-    *ppxTimerTaskTCBBuffer = &xTimerTaskTCB;
-    *ppxTimerTaskStackBuffer = uxTimerTaskStack;
-    *pulTimerTaskStackSize = configTIMER_TASK_STACK_DEPTH;
+static void cmd_status(int argc, char *argv[]) {
+  printf("temp=%.2f threshold=%.2f\r\n", CurrentTemperature, CurrentThreshold);
 }
 
+void vShellTask(void *pvParams) {}
 
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
-{
-    //
+void vApplicationGetTimerTaskMemory(StaticTask_t **ppxTimerTaskTCBBuffer,
+		StackType_t **ppxTimerTaskStackBuffer, uint32_t *pulTimerTaskStackSize) {
+	static StaticTask_t xTimerTaskTCB;
+	static StackType_t uxTimerTaskStack[configTIMER_TASK_STACK_DEPTH];
 
-    //	if (GPIO_Pin == GPIO_PIN_7) {
-    //		BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-    //		xEventGroupSetBitsFromISR(xSystemEvents, EVENT_TEMP_ALERT,
-    //				&xHigherPriorityTaskWoken);
-    //		portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-    //	}
-    //	if (GPIO_Pin == GPIO_PIN_5) {
-    //
-    //		BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-    //
-    //		xSemaphoreGiveFromISR(xButtonSemaphore, &xHigherPriorityTaskWoken);
-    //
-    //		portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-    //	}
+	*ppxTimerTaskTCBBuffer = &xTimerTaskTCB;
+	*ppxTimerTaskStackBuffer = uxTimerTaskStack;
+	*pulTimerTaskStackSize = configTIMER_TASK_STACK_DEPTH;
 }
 
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
+//
 
-void vInitTask(void* pvParameters)
-{
-    vTaskDelete(NULL);
+//	if (GPIO_Pin == GPIO_PIN_7) {
+//		BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+//		xEventGroupSetBitsFromISR(xSystemEvents, EVENT_TEMP_ALERT,
+//				&xHigherPriorityTaskWoken);
+//		portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+//	}
+//	if (GPIO_Pin == GPIO_PIN_5) {
+//
+//		BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+//
+//		xSemaphoreGiveFromISR(xButtonSemaphore, &xHigherPriorityTaskWoken);
+//
+//		portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+//	}
 }
 
-static uint8_t read_user_btn(void)
-{
-    return HAL_GPIO_ReadPin(BUTTON_GPIO_PORT, BUTTON_GPIO_PIN) == GPIO_PIN_RESET;
+void vInitTask(void *pvParameters) {
+
+  //   tmp75_init(&tmp75_dev, &hi2c1, TMP75_ADDR);
+  shell_init(&shell, &shell_cfg);
+
+  vTaskDelete(NULL);
 }
 
-static uint32_t get_tick_ms(void)
-{
-    return (uint32_t) pdMS_TO_TICKS(xTaskGetTickCount() * portTICK_PERIOD_MS);
+static uint8_t read_user_btn(void) {
+	return HAL_GPIO_ReadPin(BUTTON_GPIO_PORT, BUTTON_GPIO_PIN) == GPIO_PIN_RESET;
+}
+
+static uint32_t get_tick_ms(void) {
+	return (uint32_t) pdMS_TO_TICKS(xTaskGetTickCount() * portTICK_PERIOD_MS);
 }
 
 //static void on_idle(void *context) {
@@ -483,14 +560,13 @@ static uint32_t get_tick_ms(void)
 //	log_post("idle\r\n");
 //}
 
-static void on_press_change_threshold(void* context)
-{
-    (void) context;
-    update_threshold(&current_mode);
+static void on_press_change_threshold(void *context) {
+	(void) context;
+	update_threshold(&current_mode);
 
-    xEventGroupSetBits(xSystemEvents,
-                       EVENT_MODE_CHANGED);
-    log_post("pressed\r\n");
+	xEventGroupSetBits(xSystemEvents,
+	EVENT_MODE_CHANGED);
+	log_post("pressed\r\n");
 }
 
 //static void on_hold(void *context) {
@@ -503,122 +579,112 @@ static void on_press_change_threshold(void* context)
 //	log_post("released\r\n");
 //}
 
+void vTestTMP75(void *pvParameters) {
+	volatile uint8_t cfg_reg_val;
+	volatile uint16_t tlow_val;
+	volatile uint16_t thigh_val;
+	volatile uint16_t temp_val;
 
-void vTestTMP75(void* pvParameters)
-{
-    volatile uint8_t cfg_reg_val;
-    volatile uint16_t tlow_val;
-    volatile uint16_t thigh_val;
-    volatile uint16_t alert_val;
+	HAL_StatusTypeDef status;
 
-    // HAL_StatusTypeDef tmp75_write_cr_12(struct tmp75_t* dev)
-    // tmp75_write_cr_12();
-    // tmp75_write_tlow();
-    // tmp75_write_thigh();
+// HAL_StatusTypeDef tmp75_write_cr_12(struct tmp75_t* dev)
+	tmp75_write_cr_12(&tmp75_dev);
+	tmp75_write_tlow(&tmp75_dev, 23.0f);
+	tmp75_write_thigh(&tmp75_dev, 29.3f);
 
-    while (1)
-    {
-        /*uint8_t tmp75_read_cfg_reg(void);
-        uint16_t tmp75_read_tlow(void);
-        uint16_t tmp75_read_thigh(void);*/
-        // cfg_reg_val = tmp75_read_cfg_reg();
-        //
-        // printf("%d\r\n", cfg_reg_val);
-        // vTaskDelay(pdMS_TO_TICKS(500));
-        //
-        // tlow_val = tmp75_read_tlow();
-        //
-        // printf("low: %d\r\n", tlow_val);
-        // vTaskDelay(pdMS_TO_TICKS(500));
-        //
-        // thigh_val = tmp75_read_thigh();
-        //
-        // printf("%d\r\n", thigh_val);
-        //
-        // alert_val = tmp75_read_alert();
-        //
-        // printf("alert: %d\r\n", alert_val);
-        // vTaskDelay(pdMS_TO_TICKS(500));
-        //
-        vTaskDelay(pdMS_TO_TICKS(500));
-    }
+	while (1) {
+		/*uint8_t tmp75_read_cfg_reg(void);
+		 uint16_t tmp75_read_tlow(void);
+		 uint16_t tmp75_read_thigh(void);*/
+		status = tmp75_read_cfg_reg(&tmp75_dev, &cfg_reg_val);
+
+		printf("cfg:%d\r\n", cfg_reg_val);
+		vTaskDelay(pdMS_TO_TICKS(500));
+
+		tlow_val = tmp75_read_tlow(&tmp75_dev);
+
+		printf("low: %d\r\n", tlow_val);
+		vTaskDelay(pdMS_TO_TICKS(500));
+
+		thigh_val = tmp75_read_thigh(&tmp75_dev);
+
+		printf("high:%d\r\n", thigh_val);
+
+		temp_val = tmp75_read_temperature(&tmp75_dev);
+
+		printf("temp_val: %d\r\n", temp_val);
+		vTaskDelay(pdMS_TO_TICKS(500));
+
+		vTaskDelay(pdMS_TO_TICKS(500));
+	}
 }
 
-void vLogTask(void* pvParameters)
-{
-    const char* msg;
+void vLogTask(void *pvParameters) {
+	const char *msg;
 
-    while (1)
-    {
-        if (xQueueReceive(xLogQueue, &msg, portMAX_DELAY) == pdTRUE)
-        {
-            printf("%s", msg);
-        }
-    }
+	while (1) {
+		if (xQueueReceive(xLogQueue, &msg, portMAX_DELAY) == pdTRUE) {
+			printf("%s", msg);
+		}
+	}
 }
 
-void vButtonTask(void* pvParameters)
-{
-    struct button_config_t cfg = {
-        .debounce_press_ms = 120,
-        .debounce_release_ms = 120, .hold_threshold_ms = 800,
-    };
+void vButtonTask(void *pvParameters) {
+	struct button_config_t cfg = { .debounce_press_ms = 120,
+			.debounce_release_ms = 120, .hold_threshold_ms = 800, };
 
-    button_init(&btn_change_threshold, read_user_btn, get_tick_ms, &cfg, NULL);
+	button_init(&btn_change_threshold, read_user_btn, get_tick_ms, &cfg, NULL);
 
-    button_register(&btn_change_threshold, BTN_STATE_PRESSED,
-                    on_press_change_threshold);
+	button_register(&btn_change_threshold, BTN_STATE_PRESSED,
+			on_press_change_threshold);
 
-    while (1)
-    {
-        button_update(&btn_change_threshold);
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
+	while (1) {
+		button_update(&btn_change_threshold);
+		vTaskDelay(pdMS_TO_TICKS(50));
+	}
 }
 
-void vReadTemperatureTask(void* pvParameters)
-{
-    while (1)
-    {
-        xEventGroupWaitBits(xSystemEvents,
-                            EVENT_MODE_CHANGED, pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
+void vReadTemperatureTask(void *pvParameters) {
+  tmp75_init(&tmp75_dev, &hi2c1, TMP75_ADDR);
 
-        // CurrentTemperature = tmp75_read_temperature(&hi2c1);
+  vTaskDelay(pdMS_TO_TICKS(20));
+  tmp75_write_cr_12(&tmp75_dev);
 
-        CurrentThreshold = Alarm_GetThreshold(current_mode);
+  while (1) {
+    xEventGroupWaitBits(xSystemEvents, EVENT_MODE_CHANGED, pdTRUE, pdFALSE,
+                        pdMS_TO_TICKS(1000));
 
-        Alarm_BlinkLed(CurrentThreshold, CurrentTemperature);
+    CurrentTemperature = tmp75_read_temperature(&tmp75_dev);
 
-        xEventGroupSetBits(xSystemEvents,
-                           EVENT_REDRAW_DISPLAY);
-    }
+    CurrentThreshold = Alarm_GetThreshold(current_mode);
+
+    Alarm_BlinkLed(CurrentThreshold, CurrentTemperature);
+
+    xEventGroupSetBits(xSystemEvents, EVENT_REDRAW_DISPLAY);
+  }
 }
 
-void vDrawDisplayTask(void* pvParameters)
-{
-    setup();
+void vDrawDisplayTask(void *pvParameters) {
+	setup();
 
-    vTaskDelay(pdMS_TO_TICKS(200));
+	vTaskDelay(pdMS_TO_TICKS(200));
 
-    EventBits_t xEventGroupValue;
+	EventBits_t xEventGroupValue;
 
-    while (1)
-    {
-        xEventGroupValue = xEventGroupWaitBits(xSystemEvents,
-                                               EVENT_REDRAW_DISPLAY, pdTRUE,
-                                               pdFALSE, portMAX_DELAY);
+	while (1) {
+		xEventGroupValue = xEventGroupWaitBits(xSystemEvents,
+		EVENT_REDRAW_DISPLAY, pdTRUE,
+		pdFALSE, portMAX_DELAY);
 
-        if ((xEventGroupValue & EVENT_REDRAW_DISPLAY) != 0)
-        {
-            draw(CurrentTemperature, CurrentThreshold);
-            //			draw(22,22);
-        }
-    }
+		if ((xEventGroupValue & EVENT_REDRAW_DISPLAY) != 0) {
+			draw(CurrentTemperature, CurrentThreshold);
+			//			draw(22,22);
+		}
+	}
 }
 
-void vApplicationTickHook(void)
-{
-    HAL_IncTick(); // keeps uwTick alive — 1ms per RTOS tick
+void vApplicationTickHook(void) {
+	HAL_IncTick(); // keeps uwTick alive — 1ms per RTOS tick
 }
 
 /* USER CODE END 4 */
@@ -630,15 +696,14 @@ void vApplicationTickHook(void)
  * @retval None
  */
 /* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void const* argument)
+void StartDefaultTask(void const * argument)
 {
-    /* USER CODE BEGIN 5 */
-    /* Infinite loop */
-    for (;;)
-    {
-        osDelay(1);
-    }
-    /* USER CODE END 5 */
+  /* USER CODE BEGIN 5 */
+	/* Infinite loop */
+	for (;;) {
+		osDelay(1);
+	}
+  /* USER CODE END 5 */
 }
 
 /**
@@ -649,18 +714,18 @@ void StartDefaultTask(void const* argument)
   * @param  htim : TIM handle
   * @retval None
   */
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef* htim)
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-    /* USER CODE BEGIN Callback 0 */
-    //
-    /* USER CODE END Callback 0 */
-    if (htim->Instance == TIM1)
-    {
-        HAL_IncTick();
-    }
-    /* USER CODE BEGIN Callback 1 */
-    //
-    /* USER CODE END Callback 1 */
+  /* USER CODE BEGIN Callback 0 */
+//
+  /* USER CODE END Callback 0 */
+  if (htim->Instance == TIM1)
+  {
+    HAL_IncTick();
+  }
+  /* USER CODE BEGIN Callback 1 */
+//
+  /* USER CODE END Callback 1 */
 }
 
 /**
@@ -669,13 +734,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef* htim)
   */
 void Error_Handler(void)
 {
-    /* USER CODE BEGIN Error_Handler_Debug */
-    /* User can add his own implementation to report the HAL error return state */
-    __disable_irq();
-    while (1)
-    {
-    }
-    /* USER CODE END Error_Handler_Debug */
+  /* USER CODE BEGIN Error_Handler_Debug */
+	/* User can add his own implementation to report the HAL error return state */
+	__disable_irq();
+	while (1) {
+	}
+  /* USER CODE END Error_Handler_Debug */
 }
 #ifdef USE_FULL_ASSERT
 /**
