@@ -123,6 +123,9 @@ static const struct shell_config_t shell_cfg = {
     .cmd_count = sizeof(shell_cmds) / (sizeof(shell_cmds[0])),
 };
 
+// logger
+static struct logger_t logger;
+
 /*
 
     btn_state btn;
@@ -212,14 +215,14 @@ int main(void) {
 
   tmp75_init(&tmp75_dev, &hi2c1, TMP75_ADDR);
   shell_init(&shell, &shell_cfg);
+  logger_init(&logger);
 
   alarm_clear(NULL);
   alarm_init(&alarm, g_threshold, alarm_get_temp, alarm_alert, alarm_clear,
              &tmp75_dev);
+  logger_init(&logger);
 
   printf("init fine\r\n");
-  xLogQueue = xQueueCreate(16, sizeof(const char *));
-  configASSERT(xLogQueue != NULL);
 
   xSystemEvents = xEventGroupCreate();
   //		xQueueHandle = xQueueCreate(1, sizeof(uint8_t));
@@ -227,19 +230,19 @@ int main(void) {
 
   BaseType_t ret;
 
-  ret = xTaskCreate(vButtonTask, "Threshold Change Button", 64, NULL, 2, NULL);
+  ret = xTaskCreate(vButtonTask, "Threshold Change Button", 128, NULL, 2, NULL);
   configASSERT(ret == pdPASS);
 
   ret = xTaskCreate(vReadTemperatureTask, "Temperature", 128, NULL, 2, NULL);
   configASSERT(ret == pdPASS);
 
-     ret = xTaskCreate(vDrawDisplayTask, "Display", 256, NULL, 4, NULL);
-     configASSERT(ret == pdPASS);
-
-  ret = xTaskCreate(vLogTask, "Logger", 128, NULL, 1, NULL);
+  ret = xTaskCreate(vDrawDisplayTask, "Display", 256, NULL, 4, NULL);
   configASSERT(ret == pdPASS);
 
-  ret = xTaskCreate(shell_task, "Shell", 128, &shell, 2, NULL);
+  ret = xTaskCreate(vLogTask, "Logger", 192, &logger, 1, NULL);
+  configASSERT(ret == pdPASS);
+
+  ret = xTaskCreate(shell_task, "Shell", 256, &shell, 2, NULL);
   configASSERT(ret == pdPASS);
 
   xEventGroupSetBits(xSystemEvents, EVENT_MODE_CHANGED | EVENT_REDRAW_DISPLAY);
@@ -531,18 +534,19 @@ static void cmd_status(int argc, char *argv[]) {
 
 static void cmd_setthr(int argc, char *argv[]) {
 
-  if (argc < 2) {
-    printf("usage: setthr <threshold>\r\n");
-    return;
-  }
+	if (argc < 2) {
 
-  int threshold = atoi(argv[1]);
-  alarm_set_thr(&alarm, threshold);
+		printf("usage: setthr <threshold>\r\n");
+		return;
+	}
 
-  printf("thr changed to %.2f\r\n", threshold);
+	float threshold = atof(argv[1]);
+	alarm_set_thr(&alarm, threshold);
 
-  /* signal to queue */
-  xEventGroupSetBits(xSystemEvents, EVENT_MODE_CHANGED);
+	printf("thr changed to %.2f\r\n", threshold);
+
+	/* signal to queue */
+	xEventGroupSetBits(xSystemEvents, EVENT_MODE_CHANGED);
 }
 
 static void alarm_alert(void *dev) {
@@ -603,10 +607,10 @@ static uint32_t get_tick_ms(void) {
 	return (uint32_t) pdMS_TO_TICKS(xTaskGetTickCount() * portTICK_PERIOD_MS);
 }
 
-//static void on_idle(void *context) {
+// static void on_idle(void *context) {
 //	(void) context;
-//	log_post("idle\r\n");
-//}
+//	logger_log(&logger, "idle\r\n");
+// }
 
 static void on_press_change_threshold(void *context) {
 
@@ -616,18 +620,18 @@ static void on_press_change_threshold(void *context) {
   alarm_set_thr(&alarm, alarm_get_thr(&alarm) + 1);
 
   xEventGroupSetBits(xSystemEvents, EVENT_MODE_CHANGED);
-  log_post("pressed\r\n");
+  logger_log(&logger, "pressed\r\n");
 }
 
-//static void on_hold(void *context) {
+// static void on_hold(void *context) {
 //	(void) context;
-//	log_post("held\r\n");
-//}
+//	logger_log(&logger, "held\r\n");
+// }
 //
-//static void on_release(void *context) {
+// static void on_release(void *context) {
 //	(void) context;
-//	log_post("released\r\n");
-//}
+//	logger_log(&logger, "released\r\n");
+// }
 
 void vTestTMP75(void *pvParameters) {
 	volatile uint8_t cfg_reg_val;
@@ -673,7 +677,7 @@ void vLogTask(void *pvParameters) {
 	const char *msg;
 
 	while (1) {
-		if (xQueueReceive(xLogQueue, &msg, portMAX_DELAY) == pdTRUE) {
+		if (xQueueReceive(logger.queue, &msg, portMAX_DELAY) == pdTRUE) {
 			printf("%s", msg);
 		}
 	}
