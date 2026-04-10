@@ -11,9 +11,9 @@
 #include "button/button.h"
 #include "cmsis_os.h"
 
-volatile float CurrentThreshold = 0.0f;
-volatile float CurrentTemperature = 0.0f;
-volatile AlarmMode_t current_mode = ALARM_MODE_1;
+// volatile float CurrentThreshold = 0.0f;
+// volatile float CurrentTemperature = 0.0f;
+// volatile AlarmMode_t current_mode = ALARM_MODE_1;
 
 volatile uint8_t button_flag = 0;
 volatile uint8_t sensor_read_flag = 0;
@@ -50,7 +50,7 @@ extern EventGroupHandle_t xSystemEvents;
 
 void setup() {
 	ssd1306_Init();	// display setup
-	Alarm_Init();	// turn off C13 led
+	// Alarm_Init();	// turn off C13 led
 }
 
 // void ReadAndSetValues() {

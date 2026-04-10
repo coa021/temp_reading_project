@@ -112,9 +112,10 @@ static struct shell_t shell;
 
 static void cmd_settemp(int argc, char *argv[]);
 static void cmd_status(int argc, char *argv[]);
+static void cmd_setthr(int argc, char *argv[]);
 
-static const struct shell_cmd_t shell_cmds[] = {{"settemp", cmd_settemp},
-                                                {"status", cmd_status}};
+static const struct shell_cmd_t shell_cmds[] = {
+    {"settemp", cmd_settemp}, {"status", cmd_status}, {"setthr", cmd_setthr}};
 
 static const struct shell_config_t shell_cfg = {
     .huart = &huart2,
@@ -139,14 +140,23 @@ void vTestTMP75(void *pvParameters);
 
 // void vShellTask(void *pvParams);
 
+// alarm configuration
+struct alarm_t alarm;
+float g_threshold = 25.5f;
+
+#define ALARM_PORT GPIOC
+#define ALARM_PIN GPIO_PIN_13
+
+static void alarm_alert(void *dev);
+static void alarm_clear(void *dev);
+static float alarm_get_temp(void *dev);
 /* USER CODE END 0 */
 
 /**
-  * @brief  The application entry point.
-  * @retval int
-  */
-int main(void)
-{
+ * @brief  The application entry point.
+ * @retval int
+ */
+int main(void) {
 
   /* USER CODE BEGIN 1 */
 
@@ -203,6 +213,10 @@ int main(void)
   tmp75_init(&tmp75_dev, &hi2c1, TMP75_ADDR);
   shell_init(&shell, &shell_cfg);
 
+  alarm_clear(NULL);
+  alarm_init(&alarm, g_threshold, alarm_get_temp, alarm_alert, alarm_clear,
+             &tmp75_dev);
+
   printf("init fine\r\n");
   xLogQueue = xQueueCreate(16, sizeof(const char *));
   configASSERT(xLogQueue != NULL);
@@ -213,8 +227,8 @@ int main(void)
 
   BaseType_t ret;
 
-  //   ret = xTaskCreate(vButtonTask, "Threshold Change Button", 64, NULL, 2,
-  //   NULL); configASSERT(ret == pdPASS);
+  ret = xTaskCreate(vButtonTask, "Threshold Change Button", 64, NULL, 2, NULL);
+  configASSERT(ret == pdPASS);
 
   ret = xTaskCreate(vReadTemperatureTask, "Temperature", 128, NULL, 2, NULL);
   configASSERT(ret == pdPASS);
@@ -505,7 +519,36 @@ static void cmd_settemp(int argc, char *argv[]) {
 }
 
 static void cmd_status(int argc, char *argv[]) {
-  printf("temp=%.2f threshold=%.2f\r\n", CurrentTemperature, CurrentThreshold);
+  float temp = tmp75_read_temperature(&tmp75_dev);
+  float threshold = alarm_get_thr(&alarm);
+  printf("temp=%.2f threshold=%.2f\r\n", temp, threshold);
+}
+
+static void cmd_setthr(int argc, char *argv[]) {
+
+  if (argc < 2) {
+    printf("usage: setthr <threshold>\r\n");
+    return;
+  }
+
+  int threshold = atoi(argv[1]);
+  alarm_set_thr(&alarm, threshold);
+
+  printf("thr changed to %.2f\r\n", threshold);
+
+  /* signal to queue */
+  xEventGroupSetBits(xSystemEvents, EVENT_MODE_CHANGED);
+}
+
+static void alarm_alert(void *dev) {
+  HAL_GPIO_WritePin(ALARM_PORT, ALARM_PIN, GPIO_PIN_RESET); // on
+}
+static void alarm_clear(void *dev) {
+  HAL_GPIO_WritePin(ALARM_PORT, ALARM_PIN, GPIO_PIN_SET); // off
+}
+
+static float alarm_get_temp(void *dev) {
+  return tmp75_read_temperature((struct tmp75_t *)dev);
 }
 
 void vShellTask(void *pvParams) {}
@@ -542,9 +585,9 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 void vInitTask(void *pvParameters) {
 
   //   tmp75_init(&tmp75_dev, &hi2c1, TMP75_ADDR);
-  shell_init(&shell, &shell_cfg);
+  // shell_init(&shell, &shell_cfg);
 
-  vTaskDelete(NULL);
+  // vTaskDelete(NULL);
 }
 
 static uint8_t read_user_btn(void) {
@@ -561,12 +604,14 @@ static uint32_t get_tick_ms(void) {
 //}
 
 static void on_press_change_threshold(void *context) {
-	(void) context;
-	update_threshold(&current_mode);
 
-	xEventGroupSetBits(xSystemEvents,
-	EVENT_MODE_CHANGED);
-	log_post("pressed\r\n");
+  // update_threshold(&current_mode);
+  // TODO: CHANGE THIS BEHAVIOUR LATER THIS IS NOT USING ANY CYCLING THRESHOLD
+  // MODES! ERROR: WARNING:
+  alarm_set_thr(&alarm, alarm_get_thr(&alarm) + 1);
+
+  xEventGroupSetBits(xSystemEvents, EVENT_MODE_CHANGED);
+  log_post("pressed\r\n");
 }
 
 //static void on_hold(void *context) {
@@ -654,11 +699,7 @@ void vReadTemperatureTask(void *pvParameters) {
     xEventGroupWaitBits(xSystemEvents, EVENT_MODE_CHANGED, pdTRUE, pdFALSE,
                         pdMS_TO_TICKS(1000));
 
-    CurrentTemperature = tmp75_read_temperature(&tmp75_dev);
-
-    CurrentThreshold = Alarm_GetThreshold(current_mode);
-
-    Alarm_BlinkLed(CurrentThreshold, CurrentTemperature);
+    alarm_check(&alarm);
 
     xEventGroupSetBits(xSystemEvents, EVENT_REDRAW_DISPLAY);
   }
@@ -677,10 +718,15 @@ void vDrawDisplayTask(void *pvParameters) {
 		pdFALSE, portMAX_DELAY);
 
 		if ((xEventGroupValue & EVENT_REDRAW_DISPLAY) != 0) {
-			draw(CurrentTemperature, CurrentThreshold);
-			//			draw(22,22);
-		}
-	}
+                  // what the fuck is this shit
+                  // why is this so indented
+                  // retarded autoformat on save wtf
+                  float temp = tmp75_read_temperature(&tmp75_dev);
+                  float threshold = alarm_get_thr(&alarm);
+
+                  draw(temp, threshold);
+                }
+        }
 }
 
 void vApplicationTickHook(void) {

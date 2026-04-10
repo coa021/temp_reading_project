@@ -26,9 +26,9 @@
 
 extern TaskHandle_t xThresholdTaskHandle;
 
-extern volatile AlarmMode_t current_mode;
-extern volatile float CurrentThreshold;
-extern volatile float CurrentTemperature;
+// extern volatile AlarmMode_t current_mode;
+// extern volatile float CurrentThreshold;
+// extern volatile float CurrentTemperature;
 
 extern volatile uint8_t button_flag;
 extern volatile uint8_t sensor_read_flag;
