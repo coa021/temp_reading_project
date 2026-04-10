@@ -502,6 +502,11 @@ int __io_putchar(int ch) {
 	return ch;
 }
 
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName) {
+  printf("STACK OVERFLOW: %s\r\n", pcTaskName);
+  configASSERT(0);
+}
+
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
   shell_uart_rx_callback(&shell, &huart2);
 }
