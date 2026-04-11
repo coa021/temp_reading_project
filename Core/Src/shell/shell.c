@@ -42,11 +42,13 @@ static void dispatch(struct shell_t *shell) {
   if (argc == 0)
     return;
 
+  printf("%s\n\r", argv[0]);
+
   for (uint8_t i = 0; i < shell->cfg.cmd_count; i++) {
     if (strcmp(argv[0], shell->cfg.cmd_table[i].name) == 0) {
-      shell->cfg.cmd_table[i].handler(argc, argv);
-      return;
-    }
+		shell->cfg.cmd_table[i].handler(argc, argv);
+		return;
+	}
   }
 
   printf("Unknown command: %s\r\n", argv[0]);
@@ -73,26 +75,30 @@ void shell_task(void *params) {
   struct shell_t *shell = (struct shell_t *)params;
   char ch;
 
-  printf("\r\n");
+  printf(">\r\n");
 
   while (1) {
     if (xQueueReceive(shell->rx_queue, &ch, portMAX_DELAY) != pdTRUE) {
       continue;
     }
-    if (ch == '\r' || ch == '\n') {
-      printf("\r\n");
-      dispatch(shell);
-      shell->line_len = 0;
-      printf("> ");
-    } else if ((ch == '\b' || ch == 0x7F) && shell->line_len > 0) {
-      // backspace, need to remove char
-      shell->line_len--;
-      // go back, put empty char, go back
-      printf("\b \b");
-    } else if (isprint((unsigned char)ch) &&
-               shell->line_len < (SHELL_MAX_CMD_LEN - 1)) {
-      shell->line_buff[shell->line_len++] = ch;
-    }
+
+	vTaskDelay(pdMS_TO_TICKS(1));
+
+	if (ch == '\r' || ch == '\n') {
+		dispatch(shell);
+		shell->line_len = 0;
+		printf(">\r\n");
+	} else if ((ch == '\b' || ch == 0x7F) && shell->line_len > 0) {
+		// backspace, need to remove char
+		shell->line_len--;
+		// go back, put empty char, go back
+		// printf("\b \b");
+		const char erase[] = "\b \b";
+		HAL_UART_Transmit_IT(shell->cfg.huart, (uint8_t *)erase, sizeof(erase) - 1);
+	} else if (isprint((unsigned char)ch) &&
+		       shell->line_len < (SHELL_MAX_CMD_LEN - 1)) {
+		shell->line_buff[shell->line_len++] = ch;
+	}
   }
 }
 
@@ -104,8 +110,12 @@ void shell_uart_rx_callback(struct shell_t *shell, UART_HandleTypeDef *huart) {
 
   BaseType_t higher_priority_woken = pdFALSE;
 
-  // echo back
+  // TODO: testing reordering of what gets send first
+  // current issue i have is that when hitting enter the line gets overwritten with result, and doesnt show what the command was
+
+  // receive
   HAL_UART_Receive_IT(shell->cfg.huart, &shell->rx_char, 1);
+  // echo back
   HAL_UART_Transmit_IT(shell->cfg.huart, &shell->rx_char, 1);
 
   xQueueSendFromISR(shell->rx_queue, &shell->rx_char, &higher_priority_woken);
