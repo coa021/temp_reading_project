@@ -60,10 +60,10 @@ void vButtonTask(void *params) {
         .hold_threshold_ms   = 800,
     };
 
-    button_init(&app->btn, read_user_btn, get_tick_ms, &cfg, NULL);
-    button_register(&app->btn, BTN_STATE_PRESSED, on_btn_press);
+	button_init(&app->btn, read_user_btn, get_tick_ms, &cfg, app);
+	button_register(&app->btn, BTN_STATE_PRESSED, on_btn_press);
 
-    while (1) {
+	while (1) {
         button_update(&app->btn);
         vTaskDelay(pdMS_TO_TICKS(50));
     }
@@ -78,12 +78,15 @@ void vReadTemperatureTask(void *params) {
 
     alarm_init(&app->alarm, 25.0f, on_get_temp, on_alert, on_clear, &app->tmp75);
 
-    while (1) {
-        xEventGroupWaitBits(app->events, EVENT_MODE_CHANGED,
+	if (app->alarm.on_clear != NULL)
+		on_clear(&app->alarm);
+
+	while (1) {
+		xEventGroupWaitBits(app->events, EVENT_MODE_CHANGED,
                             pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
         alarm_check(&app->alarm);
         xEventGroupSetBits(app->events, EVENT_REDRAW_DISPLAY);
-    }
+	}
 }
 
 void vDrawDisplayTask(void *params) {
