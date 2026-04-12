@@ -92,8 +92,24 @@ float tmp75_read_temperature(struct tmp75_t *dev) {
 
 uint8_t tmp75_read_alert(struct tmp75_t *dev) {
 	uint8_t response = 0xFF;
-	HAL_StatusTypeDef status = tmp75_read_reg(dev, TMP75_SMBUS_ALERT, &response,
-			1);
+	HAL_StatusTypeDef status = tmp75_read_reg(dev, TMP75_SMBUS_ALERT, &response, 1);
+
+	return response;
+}
+
+HAL_StatusTypeDef tmp75_write_conversion(struct tmp75_t *dev, uint8_t conv) {
+	conv <<= 5;
+	return tmp75_write_reg(dev, TMP75_REG_CFG, &conv, 1);
+}
+
+HAL_StatusTypeDef tmp75_read_conversion(struct tmp75_t *dev) {
+	uint8_t response;
+	HAL_StatusTypeDef status = tmp75_read_reg(dev, TMP75_REG_CFG, &response, 1);
+	if (status != HAL_OK) {
+		return HAL_ERROR;
+	}
+	// conversion rate starts is on bit 5 and 6
+	response >>= 5;
 
 	return response;
 }
@@ -115,9 +131,12 @@ HAL_StatusTypeDef tmp75_write_thigh(struct tmp75_t *dev, float temp_decimal) {
 }
 
 HAL_StatusTypeDef tmp75_write_cr_12(struct tmp75_t *dev) {
-	uint8_t data[1] = { TMP75_CR_12 };
+	// TODO: Fix, awful syntax hahahah
+	// originally i was writing CR 12 directly, already shifted XD
+	return tmp75_write_conversion(dev, TMP75_CR_12 >> 5);
+	// uint8_t data[1] = { TMP75_CR_12 };
 
-	return tmp75_write_reg(dev, TMP75_REG_CFG, data, 1);
+	// return tmp75_write_reg(dev, TMP75_REG_CFG, data, 1);
 }
 
 HAL_StatusTypeDef tmp75_write_cfg_reg(struct tmp75_t *dev, uint8_t cfg) {

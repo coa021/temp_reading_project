@@ -79,10 +79,12 @@ HAL_StatusTypeDef tmp75_read_reg(struct tmp75_t *dev, uint8_t reg,
 HAL_StatusTypeDef tmp75_write_reg(struct tmp75_t *dev, uint8_t reg,
 		uint8_t *buff, uint8_t len);
 //HAL_StatusTypeDef tmp75_write_cfg_reg(struct tmp75_t *dev, uint8_t cfg);
+HAL_StatusTypeDef tmp75_read_conversion(struct tmp75_t *dev);
 
 HAL_StatusTypeDef tmp75_write_tlow(struct tmp75_t *dev, float temp_decimal);
 HAL_StatusTypeDef tmp75_write_thigh(struct tmp75_t *dev, float temp_decimal);
 HAL_StatusTypeDef tmp75_write_cr_12(struct tmp75_t *dev);
+HAL_StatusTypeDef tmp75_write_conversion(struct tmp75_t *dev, uint8_t conv);
 
 float tmp75_read_temperature(struct tmp75_t *dev);
 uint8_t tmp75_read_cfg_reg(struct tmp75_t *dev, uint8_t *cfg);
