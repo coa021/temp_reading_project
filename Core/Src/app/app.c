@@ -10,13 +10,14 @@ static void cmd_settemp(int argc, char *argv[]);
 static void cmd_status(int argc, char *argv[]);
 static void cmd_setthr(int argc, char *argv[]);
 static void cmd_setconv(int argc, char *argv[]);
+static void cmd_help(int argc, char *argv[]);
 
 static const struct shell_cmd_t shell_cmds[] = {
-    {"settemp", cmd_settemp},
+    // {"settemp", cmd_settemp},
     {"status", cmd_status},
     {"setthr", cmd_setthr},
     {"setconv", cmd_setconv},
-};
+    {"help", cmd_help}};
 
 void app_init(struct app_t *app, I2C_HandleTypeDef *hi2c1, I2C_HandleTypeDef *hi2c2, UART_HandleTypeDef *huart) {
 	app->hi2c1 = hi2c1;
@@ -98,6 +99,14 @@ static void cmd_status(int argc, char *argv[]) {
 	float conversion = tmp75_read_conversion(&app.tmp75);
 
 	printf("temp=%.2f, threshold=%.2f, conversion rate=%.4f\r\n", temp, threshold, conversion);
+}
+
+static void cmd_help(int argc, char *argv[]) {
+	printf("available commands:\r\n");
+	// i shouldve simply got the arr size from dividing the size lol
+	for (uint8_t i = 0; i < app.shell.cfg.cmd_count; i++) {
+		printf("\t%s\r\n", shell_cmds[i].name);
+	}
 }
 
 static void cmd_setthr(int argc, char *argv[]) {
