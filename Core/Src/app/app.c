@@ -9,11 +9,13 @@ struct shell_t *app_get_shell(void) {
 static void cmd_settemp(int argc, char *argv[]);
 static void cmd_status(int argc, char *argv[]);
 static void cmd_setthr(int argc, char *argv[]);
+static void cmd_setconv(int argc, char *argv[]);
 
 static const struct shell_cmd_t shell_cmds[] = {
     {"settemp", cmd_settemp},
     {"status", cmd_status},
     {"setthr", cmd_setthr},
+    {"setconv", cmd_setconv},
 };
 
 void app_init(struct app_t *app, I2C_HandleTypeDef *hi2c1, I2C_HandleTypeDef *hi2c2, UART_HandleTypeDef *huart) {
@@ -78,12 +80,24 @@ static void cmd_settemp(int argc, char *argv[]) {
 	printf("set mode=%d val=%.2f\r\n", mode, val);
 }
 
+static void cmd_setconv(int argc, char *argv[]) {
+	if (argc < 2) {
+		printf("usage: setconv <conversion_integer>\r\nconversion_integer: (0 - 0.5 | 1 - 0.25 | 2 - 0.125 | 3 - 0.0625)\r\n");
+		return;
+	}
+
+	int conversion = atoi(argv[1]);
+	tmp75_write_conversion(&app.tmp75, conversion);
+}
+
 static void cmd_status(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 	float temp = tmp75_read_temperature(&app.tmp75);
 	float threshold = alarm_get_thr(&app.alarm);
-	printf("temp=%.2f threshold=%.2f\r\n", temp, threshold);
+	float conversion = tmp75_read_conversion(&app.tmp75);
+
+	printf("temp=%.2f, threshold=%.2f, conversion rate=%.4f\r\n", temp, threshold, conversion);
 }
 
 static void cmd_setthr(int argc, char *argv[]) {
