@@ -1,10 +1,10 @@
 #include "logger/logger.h"
 
-void log_post(const char *msg) {
-	xQueueSend(xLogQueue, &msg, 0);
+void logger_init(struct logger_t *logger) {
+	logger->queue = xQueueCreate(QUEUE_DEPTH, sizeof(const char *));
+	configASSERT(logger->queue != NULL);
 }
 
-//void log_init(QueueHandle_t handle) {
-//	handle = xQueueCreate(16, sizeof(const char*));
-//	configASSERT(handle != NULL);
-//}
+void logger_log(struct logger_t *logger, const char *msg) {
+	xQueueSend(logger->queue, &msg, 0);
+}

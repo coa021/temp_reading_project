@@ -13,7 +13,7 @@ void draw(float temp, float threshold) {
 	char thr_buff[16];
 
 	snprintf(temp_buff, sizeof(temp_buff), "Temp: %.2f C", temp);
-	snprintf(thr_buff, sizeof(thr_buff), "Thr: %d", (int) threshold);
+	snprintf(thr_buff, sizeof(thr_buff), "Thr: %.2f", threshold);
 
 	ssd1306_Fill(Black);
 

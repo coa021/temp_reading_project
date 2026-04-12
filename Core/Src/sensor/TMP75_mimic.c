@@ -2,19 +2,15 @@
 #include <string.h>
 #include <stdio.h>
 
-static float tmp75_conversion_from_cfg(uint8_t cfg) {
-	switch ((cfg >> 5) & 0x03) {
-	case 0:
-		return 0.5f;
-	case 1:
-		return 0.25f;
-	case 2:
-		return 0.125f;
-	case 3:
-		return 0.0625f;
-	default:
-		return 0.0625f;
-	}
+static const float k_conversion_rates[] = {
+    0.5f,
+    0.25f,
+    0.125f,
+    0.0625f};
+
+static inline float
+tmp75_conversion_from_cfg(uint8_t cfg) {
+	return k_conversion_rates[(cfg >> 5) & 0x03];
 }
 
 HAL_StatusTypeDef tmp75_init(struct tmp75_t *dev, I2C_HandleTypeDef *hi2c,
@@ -88,13 +84,6 @@ float tmp75_read_temperature(struct tmp75_t *dev) {
 		return -1;
 	}
 
-	/*
-	 HAL_StatusTypeDef tx_status = HAL_I2C_Master_Transmit(&hi2c1, TMP75_ADDR,
-	 &reg, 1, HAL_MAX_DELAY);
-	 HAL_StatusTypeDef rx_status = HAL_I2C_Master_Receive(&hi2c1, TMP75_ADDR,
-	 data, 2, HAL_MAX_DELAY);
-	 */
-
 	int16_t raw = ((int16_t) ((data[0] << 8) | data[1]));
 	raw >>= 4;
 
@@ -103,14 +92,25 @@ float tmp75_read_temperature(struct tmp75_t *dev) {
 
 uint8_t tmp75_read_alert(struct tmp75_t *dev) {
 	uint8_t response = 0xFF;
-	HAL_StatusTypeDef status = tmp75_read_reg(dev, TMP75_SMBUS_ALERT, &response,
-			1);
-	/*
-	 HAL_StatusTypeDef status = HAL_I2C_Master_Receive(&hi2c1, TMP75_SMBUS_ALERT,
-	 &response, 1, HAL_MAX_DELAY);
-	 printf("ARA status: %s, response: 0x%02X\r\n",
-	 status == HAL_OK ? "OK" : "ERROR", response);
-	 */
+	HAL_StatusTypeDef status = tmp75_read_reg(dev, TMP75_SMBUS_ALERT, &response, 1);
+
+	return response;
+}
+
+HAL_StatusTypeDef tmp75_write_conversion(struct tmp75_t *dev, uint8_t conv) {
+	conv <<= 5;
+	return tmp75_write_reg(dev, TMP75_REG_CFG, &conv, 1);
+}
+
+HAL_StatusTypeDef tmp75_read_conversion(struct tmp75_t *dev) {
+	uint8_t response;
+	HAL_StatusTypeDef status = tmp75_read_reg(dev, TMP75_REG_CFG, &response, 1);
+	if (status != HAL_OK) {
+		return HAL_ERROR;
+	}
+	// conversion rate starts is on bit 5 and 6
+	response >>= 5;
+
 	return response;
 }
 
@@ -131,15 +131,16 @@ HAL_StatusTypeDef tmp75_write_thigh(struct tmp75_t *dev, float temp_decimal) {
 }
 
 HAL_StatusTypeDef tmp75_write_cr_12(struct tmp75_t *dev) {
-	uint8_t data[1] = { TMP75_CR_12 };
-	return tmp75_write_reg(dev, TMP75_REG_CFG, data, 1);
+	// TODO: Fix, awful syntax hahahah
+	// originally i was writing CR 12 directly, already shifted XD
+	return tmp75_write_conversion(dev, TMP75_CR_12 >> 5);
+	// uint8_t data[1] = { TMP75_CR_12 };
+
+	// return tmp75_write_reg(dev, TMP75_REG_CFG, data, 1);
 }
 
 HAL_StatusTypeDef tmp75_write_cfg_reg(struct tmp75_t *dev, uint8_t cfg) {
-	uint8_t data[2] = { TMP75_REG_CFG, cfg };
-//	return HAL_I2C_Master_Transmit(dev->hi2c, dev->dev_addr, data, 2,
-//	HAL_MAX_DELAY);
-
+	uint8_t data[2] = {TMP75_REG_CFG, cfg};
 
 	return tmp75_write_reg(dev, TMP75_REG_CFG, &cfg, 2);
 }
@@ -150,12 +151,7 @@ uint8_t tmp75_read_cfg_reg(struct tmp75_t *dev, uint8_t *cfg) {
 	if (status != HAL_OK) {
 		return HAL_ERROR;
 	}
-	/*
-	 HAL_StatusTypeDef tx_status = HAL_I2C_Master_Transmit(&hi2c1, TMP75_ADDR,
-	 &reg, 1, HAL_MAX_DELAY);
-	 HAL_StatusTypeDef rx_status = HAL_I2C_Master_Receive(&hi2c1, TMP75_ADDR,
-	 &cfg_reg_data, 1, HAL_MAX_DELAY);
-	 */
+
 	return HAL_OK;
 }
 
@@ -167,13 +163,6 @@ uint16_t tmp75_read_tlow(struct tmp75_t *dev) {
 	if (status != HAL_OK) {
 		return HAL_ERROR;
 	}
-
-	/*
-	 HAL_StatusTypeDef tx_status = HAL_I2C_Master_Transmit(dev->hi2c, dev->dev_addr,
-	 &reg, 1, HAL_MAX_DELAY);
-	 HAL_StatusTypeDef rx_status = HAL_I2C_Master_Receive(dev->hi2c, dev->dev_addr,
-	 cfg_reg_tlow, 2, HAL_MAX_DELAY);
-	 */
 
 	uint16_t tlow_converted = (uint16_t) ((cfg_reg_tlow[0] << 8)
 			| cfg_reg_tlow[1]);
@@ -190,12 +179,6 @@ uint16_t tmp75_read_thigh(struct tmp75_t *dev) {
 	if (status != HAL_OK) {
 		return HAL_ERROR;
 	}
-	/*
-	 HAL_StatusTypeDef tx_status = HAL_I2C_Master_Transmit(dev->hi2c, dev->dev_addr,
-	 j & reg, 1, HAL_MAX_DELAY);
-	 HAL_StatusTypeDef rx_status = HAL_I2C_Master_Receive(&hi2c1, TMP75_ADDR,
-	 cfg_reg_thigh, 2, HAL_MAX_DELAY);
-	 */
 
 	uint16_t tlow_converted = (uint16_t) ((cfg_reg_thigh[0] << 8)
 			| cfg_reg_thigh[1]);
