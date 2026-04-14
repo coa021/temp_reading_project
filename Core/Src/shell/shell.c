@@ -78,21 +78,38 @@ void shell_task(void *params) {
   printf(">\r\n");
 
   while (1) {
-    if (xQueueReceive(shell->rx_queue, &ch, portMAX_DELAY) != pdTRUE) {
-      continue;
-    }
+	  if (xQueueReceive(shell->rx_queue, &ch, portMAX_DELAY) != pdTRUE) {
+		  continue;
+	  }
+	  if (ch == '\r' || ch == '\n') {
+		  dispatch(shell);
+		  shell->line_len = 0;
+		  printf(">\r\n");
+	  }
+  }
+}
 
-	vTaskDelay(pdMS_TO_TICKS(1));
+void shell_uart_rx_callback(struct shell_t *shell, UART_HandleTypeDef *huart) {
 
-	/*
-	  Should i be doing printf or uart transmit here, what would be faster?
-	*/
+	if (huart->Instance != shell->cfg.huart->Instance) {
+		return;
+	}
+
+	BaseType_t higher_priority_woken = pdFALSE;
+
+	// TODO: testing reordering of what gets send first
+	// current issue i have is that when hitting enter the line gets overwritten with result, and doesnt show what the command was
+
+	// receive
+	// echo back
+
+	volatile char ch = shell->rx_char;
+
 	if (ch == '\r' || ch == '\n') {
-		dispatch(shell);
-		shell->line_len = 0;
-		printf(">\r\n");
-	} else if ((ch == '\b' || ch == 0x7F) && shell->line_len > 0) {
-		// backspace, need to remove char
+		//		HAL_UART_Transmit_IT(shell->cfg.huart, &shell->rx_char, 1);
+		xQueueSendFromISR(shell->rx_queue, &ch, &higher_priority_woken);
+	} else if ((ch == DELETE_ASCII) && shell->line_len > 0) {
+		// delete, need to remove char
 		shell->line_len--;
 		// go back, put empty char, go back
 		// printf("\b \b");
@@ -101,33 +118,23 @@ void shell_task(void *params) {
 	  Directly making the change to the console, if i do it via queue i dont get that realtime removal on the terminal at all
 	  Im probably missing something but ill leave it like this
 	   */
+		// TODO: Rewrite
 		HAL_UART_Transmit_IT(shell->cfg.huart, (uint8_t *)erase, sizeof(erase) - 1);
-	} else if (isprint((unsigned char)ch) &&
-		       shell->line_len < (SHELL_MAX_CMD_LEN - 1)) {
+	} else if (isprint((unsigned char)ch) && shell->line_len < (SHELL_MAX_CMD_LEN - 1)) {
 		shell->line_buff[shell->line_len++] = ch;
 		// is this bad practice?
+		// TODO: Rewrite
 		HAL_UART_Transmit_IT(shell->cfg.huart, &shell->rx_char, 1);
 	}
-  }
-}
 
-void shell_uart_rx_callback(struct shell_t *shell, UART_HandleTypeDef *huart) {
+	/*
+	  Technically i can join the Transmit_IT msg and do all of this in one case?
+	ill leave it like this
+	*/
 
-  if (huart->Instance != shell->cfg.huart->Instance) {
-    return;
-  }
+	// Removed transmit from here because i dont want to transmit characters if they are over the char limit SHELL_MAX_CMD_LEN-1
+	//	HAL_UART_Transmit_IT(shell->cfg.huart, &ch, 1);
+	HAL_UART_Receive_IT(shell->cfg.huart, &shell->rx_char, 1);
 
-  BaseType_t higher_priority_woken = pdFALSE;
-
-  // TODO: testing reordering of what gets send first
-  // current issue i have is that when hitting enter the line gets overwritten with result, and doesnt show what the command was
-
-  // receive
-  HAL_UART_Receive_IT(shell->cfg.huart, &shell->rx_char, 1);
-  // echo back
-  // HAL_UART_Transmit_IT(shell->cfg.huart, &shell->rx_char, 1);
-
-  xQueueSendFromISR(shell->rx_queue, &shell->rx_char, &higher_priority_woken);
-
-  portYIELD_FROM_ISR(higher_priority_woken);
+	portYIELD_FROM_ISR(higher_priority_woken);
 }
